@@ -1,6 +1,7 @@
 # Style
 
-- No code comments. Use clear names and small functions instead. Only directives Go needs are allowed, such as `//go:build` and `//go:embed`.
+- No comments inside functions. Use clear names and small functions instead.
+- Put a one-line doc comment on each package and exported name. Directives Go needs, such as `//go:build` and `//go:embed`, are fine.
 - Format with `gofmt`.
 - Prefer the standard library over new dependencies.
 - Keep packages small and under `internal/`.

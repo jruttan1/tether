@@ -1,3 +1,4 @@
+// Package transcript reads Claude Code session transcripts.
 package transcript
 
 import (
@@ -13,16 +14,23 @@ import (
 	"time"
 )
 
+// Source says who a piece of content came from.
 type Source string
 
 const (
-	Human  Source = "human"
-	Tool   Source = "tool"
+	// Human is text the user typed or picked.
+	Human Source = "human"
+	// Tool is the output of a tool call.
+	Tool Source = "tool"
+	// System is text written by Claude Code itself.
 	System Source = "system"
-	Agent  Source = "agent"
+	// Agent is text written by the model, including prompts to subagents.
+	Agent Source = "agent"
+	// Unsure is text that could be from Claude Code or pasted by the user.
 	Unsure Source = "unsure"
 )
 
+// Record is one user or assistant message in a transcript.
 type Record struct {
 	Type          string          `json:"type"`
 	UUID          string          `json:"uuid"`
@@ -35,6 +43,7 @@ type Record struct {
 	Blocks        []Block         `json:"-"`
 }
 
+// Block is one piece of content in a Record, labelled with its Source.
 type Block struct {
 	Kind    string
 	Source  Source
@@ -43,17 +52,20 @@ type Block struct {
 	Call    *ToolCall
 }
 
+// ToolCall is a tool the agent ran, with its full input.
 type ToolCall struct {
 	ID    string
 	Name  string
 	Input json.RawMessage
 }
 
+// Stats counts the lines Parse did not turn into records.
 type Stats struct {
 	Broken  int
 	Skipped map[string]int
 }
 
+// Parse calls fn for each user and assistant message in r, in order, and stops at the first read or fn error.
 func Parse(r io.Reader, fn func(Record) error) (Stats, error) {
 	stats := Stats{Skipped: map[string]int{}}
 	calls := map[string]*ToolCall{}
