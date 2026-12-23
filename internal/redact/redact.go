@@ -88,6 +88,11 @@ var (
 	quotedFlag       = regexp.MustCompile(`(?i)--[\w-]*?` + secretName + `[ \t]+` + quotedValue)
 	plainFlag        = regexp.MustCompile(`(?i)--[\w-]*?` + secretName + `[ \t]+` + plainValue)
 
+	unknownKey = regexp.MustCompile(`((?:\\[nrtbf]|h1:|base64,)?)([A-Za-z0-9_+/-]{24,}={0,2})`)
+	knownID    = regexp.MustCompile(`^(?:[a-z]{2,12}_01[A-Za-z0-9]{20,}|call_[A-Za-z0-9]{20,}|sha[0-9]+-.*)$`)
+	idField    = regexp.MustCompile(`(?:^id|_id|Id|ID|[uU]uid|UUID|signature|hash|integrity)$`)
+	lowerHex   = regexp.MustCompile(`^[0-9a-f]*$`)
+
 	secretField  = regexp.MustCompile(`(?i)` + secretName + `$`)
 	headerField  = regexp.MustCompile(`(?i)^(?:(?:proxy-)?authorization|(?:set-)?cookie)$`)
 	passwordName = regexp.MustCompile(`(?i)pass|pwd`)
@@ -99,6 +104,8 @@ type rule struct {
 	pattern  *regexp.Regexp
 	isSecret func(name, value string) bool
 }
+
+var unknownKeyRule = rule{nil, unknownKey, isUnknownKey}
 
 var nameHints = []string{"pass", "pwd", "secret", "credential", "token", "authorization", "key"}
 
@@ -120,8 +127,20 @@ var lineRules = []rule{
 	{[]string{"--"}, plainFlag, isPlainSecret},
 }
 
+// Redactor replaces secrets, and its zero value knows only the built-in rules.
+type Redactor struct {
+	projectSecrets []string
+}
+
 // Text returns s with every secret it recognises replaced by Marker.
-func Text(s string) string {
+func (r Redactor) Text(s string) string {
+	return r.redact("", s)
+}
+
+func (r Redactor) redact(field, s string) string {
+	for _, secret := range r.projectSecrets {
+		s = replaceWhole(s, secret)
+	}
 	if isBlob(s) {
 		return s
 	}
@@ -129,10 +148,13 @@ func Text(s string) string {
 	var out strings.Builder
 	for line := range strings.Lines(s) {
 		lower := strings.ToLower(line)
-		for _, r := range lineRules {
-			if r.mightMatch(lower) {
-				line = r.apply(line)
+		for _, rule := range lineRules {
+			if rule.mightMatch(lower) {
+				line = rule.apply(line)
 			}
+		}
+		if !idField.MatchString(field) {
+			line = unknownKeyRule.apply(line)
 		}
 		out.WriteString(line)
 	}
@@ -140,9 +162,9 @@ func Text(s string) string {
 }
 
 // JSON redacts the strings in one JSON value, such as a transcript line, and treats invalid JSON as plain text.
-func JSON(raw []byte) []byte {
+func (r Redactor) JSON(raw []byte) []byte {
 	if !json.Valid(raw) {
-		return []byte(Text(string(raw)))
+		return []byte(r.Text(string(raw)))
 	}
 	var out bytes.Buffer
 	var name string
@@ -164,8 +186,12 @@ func JSON(raw []byte) []byte {
 			out.Write(token)
 			continue
 		}
-		clean := Text(value)
-		if before == ':' && isSecretField(name, value) || insideKey && privateKeyLine.MatchString(value) {
+		field := ""
+		if before == ':' {
+			field = name
+		}
+		clean := r.redact(field, value)
+		if field != "" && isSecretField(field, value) || insideKey && privateKeyLine.MatchString(value) {
 			clean = Marker
 		}
 		insideKey = endsInsideKey(value, insideKey && clean == Marker)
@@ -270,9 +296,49 @@ func isPlainSecret(name, value string) bool {
 	return looksRandom(value) || passwordName.MatchString(name) && len(value) >= 6
 }
 
+func isUnknownKey(prefix, value string) bool {
+	return prefix != "h1:" && prefix != "base64," && !knownID.MatchString(value) && looksScrambled(value)
+}
+
+func looksScrambled(s string) bool {
+	switches, letters := 0, 0
+	for part := range strings.FieldsFuncSeq(s, func(c rune) bool { return strings.ContainsRune("_+/=-", c) }) {
+		if lowerHex.MatchString(part) {
+			continue
+		}
+		letters += len(part)
+		for i := 1; i < len(part); i++ {
+			last, next := charKind(part[i-1]), charKind(part[i])
+			if last != next && !(last == upper && next == lower) {
+				switches++
+			}
+		}
+	}
+	return letters >= 20 && switches*100 >= letters*25
+}
+
+type kind int
+
+const (
+	digit kind = iota
+	lower
+	upper
+)
+
+func charKind(c byte) kind {
+	switch {
+	case c >= '0' && c <= '9':
+		return digit
+	case c >= 'a' && c <= 'z':
+		return lower
+	default:
+		return upper
+	}
+}
+
 func looksRandom(s string) bool {
-	digit := strings.ContainsFunc(s, unicode.IsDigit)
-	lower := strings.ContainsFunc(s, unicode.IsLower)
-	upper := strings.ContainsFunc(s, unicode.IsUpper)
-	return s != Marker && (len(s) >= 8 && digit && (lower || upper) || len(s) >= 20 && lower && upper)
+	hasDigit := strings.ContainsFunc(s, unicode.IsDigit)
+	hasLower := strings.ContainsFunc(s, unicode.IsLower)
+	hasUpper := strings.ContainsFunc(s, unicode.IsUpper)
+	return s != Marker && (len(s) >= 8 && hasDigit && (hasLower || hasUpper) || len(s) >= 20 && hasLower && hasUpper)
 }

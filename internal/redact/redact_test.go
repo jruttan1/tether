@@ -2,10 +2,15 @@ package redact
 
 import (
 	"encoding/json"
+	"math/rand/v2"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+var builtIn Redactor
+
+const mixed = "q7Rt2LmX9vKb4TzW8nHc3PdJ6sYf"
 
 const random = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0"
 
@@ -51,15 +56,18 @@ func TestText(t *testing.T) {
 		{"nested json", `{\"password\": \"hunter\", \"a\": 1}`, `{\"password\": \"[REDACTED]\", \"a\": 1}`},
 		{"yaml", "  client_secret: " + random, "  client_secret: [REDACTED]"},
 		{"query string", "?access_token=" + random + "&x=1", "?access_token=[REDACTED]&x=1"},
+		{"unknown format", "it is " + mixed + " ok", "it is [REDACTED] ok"},
+		{"unknown with slashes", "(" + mixed[:12] + "/" + mixed[12:20] + "+" + mixed[20:] + "==)", "([REDACTED])"},
+		{"unknown after escaped newline", `a\n` + mixed, `a\n[REDACTED]`},
 		{"flag", "login --password hunter2 --verbose", "login --password [REDACTED] --verbose"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Text(tt.in)
+			got := builtIn.Text(tt.in)
 			if got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
-			if again := Text(got); again != got {
+			if again := builtIn.Text(got); again != got {
 				t.Errorf("second pass changed it to %q", again)
 			}
 		})
@@ -79,9 +87,27 @@ func TestKnownFormats(t *testing.T) {
 		{"sk" + "-proj-", 80},
 	}
 	for _, format := range formats {
-		if got := Text("x " + fake(format.prefix, format.length) + " y"); got != "x [REDACTED] y" {
+		if got := builtIn.Text("x " + fake(format.prefix, format.length) + " y"); got != "x [REDACTED] y" {
 			t.Errorf("%s: got %q", format.prefix, got)
 		}
+	}
+}
+
+func TestCatchesRandomKeys(t *testing.T) {
+	const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	random := rand.New(rand.NewPCG(1, 2))
+	caught := 0
+	for range 1000 {
+		key := make([]byte, 32)
+		for i := range key {
+			key[i] = letters[random.IntN(len(letters))]
+		}
+		if builtIn.Text(string(key)) == Marker {
+			caught++
+		}
+	}
+	if caught < 980 {
+		t.Errorf("caught %d of 1000 random keys", caught)
 	}
 }
 
@@ -92,6 +118,13 @@ func TestKeeps(t *testing.T) {
 		"123e4567-e89b-42d3-a456-426614174000",
 		"toolu_01A2b3C4d5E6f7G8h9J0k1L2",
 		"integrity sha512-" + random + random + "==",
+		"h1:" + mixed + mixed + "=",
+		"data:image/png;base64," + mixed + mixed,
+		"/private/tmp/agent-a1b2c3d4e5f60718/Sources/HTTPServer2/handleRequestV2.swift",
+		"req_01" + mixed[:22],
+		"call_" + mixed,
+		"getUserAccountByEmailAddressV2FromCache",
+		"feature-2026-12-23-add-oauth2-login-page-v3",
 		"token := parser.Next()",
 		"token = next2(input)",
 		"password: string",
@@ -107,7 +140,7 @@ func TestKeeps(t *testing.T) {
 		strings.Repeat("token", 300),
 		`grep "` + pem("BEGIN") + `" *.pem`,
 	} {
-		if got := Text(s); got != s {
+		if got := builtIn.Text(s); got != s {
 			t.Errorf("changed %q to %q", s, got)
 		}
 	}
@@ -125,11 +158,12 @@ func TestJSON(t *testing.T) {
 		{"json inside json", `{"s":"{\"password\":\"hunter\"}"}`, `{"s":"{\"password\":\"[REDACTED]\"}"}`},
 		{"field name", `{"` + key + `":1}`, `{"[REDACTED]":1}`},
 		{"key split over lines", `["+` + pem("BEGIN") + `","+` + body + `","+abc=","+` + pem("END") + `","+next"]`, `["+` + pem("BEGIN") + `","[REDACTED]","[REDACTED]","[REDACTED]","+next"]`},
+		{"id fields", `{"requestId":"` + mixed + `","signature":"` + mixed + `","note":"` + mixed + `"}`, `{"requestId":"` + mixed + `","signature":"` + mixed + `","note":"[REDACTED]"}`},
 		{"broken line", `{"s":"x\n` + key + `","t":"cut`, `{"s":"x\n[REDACTED]","t":"cut`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := string(JSON([]byte(tt.in))); got != tt.want {
+			if got := string(builtIn.JSON([]byte(tt.in))); got != tt.want {
 				t.Errorf("got  %s\nwant %s", got, tt.want)
 			}
 		})
@@ -141,7 +175,7 @@ func FuzzJSON(f *testing.F) {
 	f.Add(`["` + pem("BEGIN") + `","` + random + `"]`)
 	f.Add(`"MY_TOKEN=\"abc\\\"def\" https://a:b@c"`)
 	f.Fuzz(func(t *testing.T, in string) {
-		out := JSON([]byte(in))
+		out := builtIn.JSON([]byte(in))
 		if !json.Valid([]byte(in)) {
 			return
 		}
