@@ -9,11 +9,13 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/jruttan1/tether/internal/episode"
 	"github.com/jruttan1/tether/internal/importer"
 	"github.com/jruttan1/tether/internal/storage"
 )
 
-const usage = "usage: tether import [-db path] [path]"
+const usage = `usage: tether import [-db path] [path]
+       tether list [-db path] [number]`
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
@@ -23,14 +25,14 @@ func main() {
 }
 
 func run(args []string, out io.Writer) error {
-	if len(args) == 0 || args[0] != "import" {
+	if len(args) == 0 || args[0] != "import" && args[0] != "list" {
 		return errors.New(usage)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
-	flags := flag.NewFlagSet("import", flag.ExitOnError)
+	flags := flag.NewFlagSet(args[0], flag.ExitOnError)
 	flags.Usage = func() {
 		fmt.Fprintln(flags.Output(), usage)
 		flags.PrintDefaults()
@@ -39,6 +41,9 @@ func run(args []string, out io.Writer) error {
 	flags.Parse(args[1:])
 	if flags.NArg() > 1 {
 		return errors.New(usage)
+	}
+	if args[0] == "list" {
+		return listFrom(*db, flags.Arg(0), out)
 	}
 	path := filepath.Join(home, ".claude", "projects")
 	if flags.NArg() == 1 {
@@ -56,5 +61,5 @@ func importTo(db, path string, out io.Writer) error {
 	summary, err := importer.Import(store, path)
 	fmt.Fprintf(out, "sessions updated: %d\nnew entries: %d\nbroken lines: %d\nincomplete records: %d\n",
 		summary.Sessions, summary.Entries, summary.Broken, summary.Incomplete)
-	return err
+	return errors.Join(err, episode.SaveAll(store))
 }

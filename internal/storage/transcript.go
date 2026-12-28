@@ -13,8 +13,14 @@ ON CONFLICT (id) DO UPDATE SET
 	started_at = MIN(started_at, excluded.started_at)`
 
 const insertEntry = `
-INSERT INTO transcript (uuid, position, session_id, time, source, kind, tool, content, is_error, agent_id)
-VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''))`
+INSERT INTO transcript (uuid, position, session_id, time, source, kind, tool, content, is_error, agent_id, branch)
+VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), NULLIF(?, ''))`
+
+const selectTranscript = `
+SELECT uuid, position, session_id, time, source, kind, COALESCE(tool, ''), content, is_error,
+	COALESCE(agent_id, ''), COALESCE(branch, '')
+FROM transcript WHERE session_id = ?
+ORDER BY time, rowid`
 
 // Session is one Claude Code session, with an empty Branch if it isn't known.
 type Session struct {
@@ -24,7 +30,7 @@ type Session struct {
 	StartedAt time.Time
 }
 
-// Entry is one block of a transcript record at Position, with an empty AgentID on the main thread.
+// Entry is one block of a transcript record at Position, with an empty AgentID on the main thread and an empty Branch if it isn't known.
 type Entry struct {
 	UUID      string
 	Position  int
@@ -36,6 +42,7 @@ type Entry struct {
 	Content   string
 	IsError   bool
 	AgentID   string
+	Branch    string
 }
 
 // HasRecord reports whether any entry of the record with this uuid is stored.
@@ -71,9 +78,49 @@ func insertEntries(tx *sql.Tx, entries []Entry) error {
 	}
 	defer insert.Close()
 	for _, e := range entries {
-		if _, err := insert.Exec(e.UUID, e.Position, e.SessionID, e.Time.UTC().Format(timeFormat), e.Source, e.Kind, e.Tool, e.Content, e.IsError, e.AgentID); err != nil {
+		if _, err := insert.Exec(e.UUID, e.Position, e.SessionID, e.Time.UTC().Format(timeFormat), e.Source, e.Kind, e.Tool, e.Content, e.IsError, e.AgentID, e.Branch); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// SessionIDs returns the ID of every session.
+func (s *Store) SessionIDs() ([]string, error) {
+	rows, err := s.db.Query("SELECT id FROM sessions ORDER BY started_at, id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// Transcript returns a session's entries in the order they happened, subagents included.
+func (s *Store) Transcript(sessionID string) ([]Entry, error) {
+	rows, err := s.db.Query(selectTranscript, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var entries []Entry
+	for rows.Next() {
+		var e Entry
+		var at string
+		if err := rows.Scan(&e.UUID, &e.Position, &e.SessionID, &at, &e.Source, &e.Kind, &e.Tool, &e.Content, &e.IsError, &e.AgentID, &e.Branch); err != nil {
+			return nil, err
+		}
+		if e.Time, err = time.Parse(timeFormat, at); err != nil {
+			return nil, err
+		}
+		entries = append(entries, e)
+	}
+	return entries, rows.Err()
 }
