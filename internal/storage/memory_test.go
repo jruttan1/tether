@@ -131,3 +131,29 @@ func TestLinksLastAsLongAsTheContent(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchFollowsContent(t *testing.T) {
+	store := openWithSession(t)
+	scope := Scope{Project: "/code/teashop", SessionID: "other"}
+	steps := []struct {
+		save          []Memory
+		green, oolong int
+	}{
+		{[]Memory{{RecordUUID: "r1", Content: "oolong"}}, 0, 1},
+		{[]Memory{{RecordUUID: "r1", Content: "green"}}, 1, 0},
+		{nil, 0, 0},
+	}
+	for i, step := range steps {
+		if err := store.StoreMemories("s1", step.save); err != nil {
+			t.Fatal(err)
+		}
+		for word, want := range map[string]int{"green": step.green, "oolong": step.oolong} {
+			if got, err := store.Search(scope, word, 5); err != nil || len(got) != want {
+				t.Errorf("step %d: %s found %v with error %v, want %d", i, word, got, err, want)
+			}
+		}
+	}
+	if _, err := store.db.Exec("INSERT INTO memory_text (memory_text) VALUES ('integrity-check')"); err != nil {
+		t.Error(err)
+	}
+}

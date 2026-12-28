@@ -43,6 +43,32 @@ CREATE TABLE IF NOT EXISTS memory_link (
 	PRIMARY KEY (memory_id, file, function)
 );
 
+CREATE TABLE IF NOT EXISTS retrieval (
+	memory_id INTEGER NOT NULL REFERENCES memory(id) ON DELETE CASCADE,
+	session_id TEXT NOT NULL,
+	time TEXT NOT NULL,
+	event TEXT NOT NULL,
+	score REAL NOT NULL,
+	outcome TEXT NOT NULL
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_text USING fts5(content, content='memory', content_rowid='id');
+
+CREATE TRIGGER IF NOT EXISTS memory_text_insert AFTER INSERT ON memory BEGIN
+	INSERT INTO memory_text (rowid, content) VALUES (new.id, new.content);
+END;
+
+CREATE TRIGGER IF NOT EXISTS memory_text_delete AFTER DELETE ON memory BEGIN
+	INSERT INTO memory_text (memory_text, rowid, content) VALUES ('delete', old.id, old.content);
+END;
+
+CREATE TRIGGER IF NOT EXISTS memory_text_update AFTER UPDATE OF content ON memory WHEN old.content <> new.content BEGIN
+	INSERT INTO memory_text (memory_text, rowid, content) VALUES ('delete', old.id, old.content);
+	INSERT INTO memory_text (rowid, content) VALUES (new.id, new.content);
+END;
+
+CREATE INDEX IF NOT EXISTS retrieval_by_session ON retrieval(session_id, memory_id);
+CREATE INDEX IF NOT EXISTS retrieval_by_memory ON retrieval(memory_id);
 CREATE INDEX IF NOT EXISTS transcript_by_session ON transcript(session_id);
 CREATE UNIQUE INDEX IF NOT EXISTS memory_by_record ON memory(session_id, record_uuid);
 CREATE INDEX IF NOT EXISTS memory_link_by_code ON memory_link(file, function);
