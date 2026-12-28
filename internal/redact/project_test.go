@@ -67,3 +67,16 @@ func TestForProjectWithoutFolder(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestForProjectWithSeveralFolders(t *testing.T) {
+	first, second := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(first, ".env"), "DB_PASSWORD=marmalade\n")
+	writeFile(t, filepath.Join(second, ".env"), "DB_PASSWORD=marmalade-two\n")
+	redactor, err := ForProject(first, second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := redactor.Text("marmalade then marmalade-two"), "[REDACTED] then [REDACTED]"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
