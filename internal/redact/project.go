@@ -20,11 +20,15 @@ var (
 	commonWords = []string{"changeme", "change-me", "database", "development", "localhost", "password", "postgres", "postgresql", "production", "username"}
 )
 
-// ForProject returns a Redactor that also knows the secrets in the .env files of dir and its parents, up to the git root.
-func ForProject(dir string) (Redactor, error) {
-	paths, err := envFiles(dir)
-	if err != nil {
-		return Redactor{}, err
+// ForProject returns a Redactor that also knows the secrets in the .env files of each dir and its parents, up to the git root.
+func ForProject(dirs ...string) (Redactor, error) {
+	var paths []string
+	for _, dir := range dirs {
+		found, err := envFiles(dir)
+		if err != nil {
+			return Redactor{}, err
+		}
+		paths = append(paths, found...)
 	}
 	var secrets []string
 	for _, path := range paths {

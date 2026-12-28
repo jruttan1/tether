@@ -21,6 +21,7 @@ func TestStoreSession(t *testing.T) {
 		{"new session", []save{{"main", first}}, sql.NullString{String: "main", Valid: true}},
 		{"unknown branch", []save{{"", first}}, sql.NullString{}},
 		{"saved again", []save{{"main", first}, {"teapot", first.Add(time.Hour)}}, sql.NullString{String: "teapot", Valid: true}},
+		{"saved again with unknown branch", []save{{"main", first}, {"", first.Add(time.Hour)}}, sql.NullString{String: "main", Valid: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
