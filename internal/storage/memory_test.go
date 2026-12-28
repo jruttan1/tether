@@ -1,8 +1,8 @@
 package storage
 
 import (
-	"database/sql"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -20,61 +20,71 @@ func openWithSession(t *testing.T) *Store {
 	return store
 }
 
-func TestStoreMemory(t *testing.T) {
+func TestStoreMemories(t *testing.T) {
 	store := openWithSession(t)
 	createdAt := time.Date(2026, 3, 4, 9, 30, 0, 0, time.FixedZone("EST", -5*60*60))
-	tests := []struct {
-		name   string
-		id     int64
-		branch string
-		want   sql.NullString
-	}{
-		{"on a branch", 1, "teapot", sql.NullString{String: "teapot", Valid: true}},
-		{"unknown branch", 2, "", sql.NullString{}},
+	memory := func(id int64, record, content, branch string, files ...string) Memory {
+		return Memory{ID: id, SessionID: "s1", Project: "/code/teashop", RecordUUID: record, Content: content,
+			Source: "human", Branch: branch, Files: append([]string{}, files...), CreatedAt: createdAt.UTC()}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			in := Memory{"s1", "r1", "decision", "it's oolong; not \"green\"", "human", tt.branch, createdAt}
-			id, err := store.StoreMemory(in)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if id != tt.id {
-				t.Errorf("got ID %d, want %d", id, tt.id)
-			}
-			var got Memory
-			var branch, retiredAt sql.NullString
-			var savedAt string
-			row := store.db.QueryRow(`SELECT session_id, record_uuid, kind, content, source, branch, created_at, retired_at
-				FROM memory WHERE id = ?`, id)
-			if err := row.Scan(&got.SessionID, &got.RecordUUID, &got.Kind, &got.Content, &got.Source, &branch, &savedAt, &retiredAt); err != nil {
-				t.Fatal(err)
-			}
-			got.Branch, got.CreatedAt = in.Branch, in.CreatedAt
-			if got != in {
-				t.Errorf("got %+v, want %+v", got, in)
-			}
-			if branch != tt.want || retiredAt.Valid || savedAt != "2026-03-04T14:30:00.000Z" {
-				t.Errorf("got branch %v, retired at %v, created at %q", branch, retiredAt, savedAt)
-			}
-		})
+	steps := []struct {
+		name string
+		save []Memory
+		want []Memory
+	}{
+		{"new", []Memory{memory(0, "r1", "oolong", ""), memory(0, "r2", "green", "main", "a.go")},
+			[]Memory{memory(1, "r1", "oolong", ""), memory(2, "r2", "green", "main", "a.go")}},
+		{"grown", []Memory{memory(0, "r1", "oolong", ""), memory(0, "r2", "it's \"green\"; hot", "teapot", "a.go", "b.go")},
+			[]Memory{memory(1, "r1", "oolong", ""), memory(2, "r2", "it's \"green\"; hot", "teapot", "a.go", "b.go")}},
+		{"one gone", []Memory{memory(0, "r2", "green", "main")}, []Memory{memory(2, "r2", "green", "main")}},
+		{"all gone", nil, nil},
+	}
+	for _, step := range steps {
+		if err := store.StoreMemories("s1", step.save); err != nil {
+			t.Fatal(err)
+		}
+		got, err := store.Memories()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, step.want) {
+			t.Errorf("%s: got %+v, want %+v", step.name, got, step.want)
+		}
 	}
 }
 
-func TestStoreMemoryNeedsSession(t *testing.T) {
+func TestStoreMemoriesLeavesOtherSessions(t *testing.T) {
 	store := openWithSession(t)
-	if _, err := store.StoreMemory(Memory{SessionID: "missing"}); err == nil {
+	if err := store.StoreSession("s2", "/code/teashop", "main", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"s1", "s2"} {
+		if err := store.StoreMemories(id, []Memory{{RecordUUID: "r1"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.StoreMemories("s1", nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Memories()
+	if err != nil || len(got) != 1 || got[0].SessionID != "s2" {
+		t.Errorf("got %+v and error %v, want only the memory of s2", got, err)
+	}
+}
+
+func TestStoreMemoriesNeedsSession(t *testing.T) {
+	store := openWithSession(t)
+	if err := store.StoreMemories("missing", []Memory{{RecordUUID: "r1"}}); err == nil {
 		t.Error("stored a memory for a session that doesn't exist")
 	}
 }
 
 func TestDeletingSessionDeletesMemories(t *testing.T) {
 	store := openWithSession(t)
-	id, err := store.StoreMemory(Memory{SessionID: "s1"})
-	if err != nil {
+	if err := store.StoreMemories("s1", []Memory{{RecordUUID: "r1"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.Exec("INSERT INTO memory_link (memory_id, file, fingerprint, code) VALUES (?, 'tea.go', 'f1', 'x')", id); err != nil {
+	if _, err := store.db.Exec("INSERT INTO memory_link (memory_id, file, fingerprint, code) VALUES (1, 'tea.go', 'f1', 'x')"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.db.Exec("DELETE FROM sessions WHERE id = 's1'"); err != nil {

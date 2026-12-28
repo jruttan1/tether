@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS transcript (
 	content TEXT NOT NULL,
 	is_error INTEGER NOT NULL DEFAULT 0,
 	agent_id TEXT,
+	branch TEXT,
 	PRIMARY KEY (uuid, position)
 );
 
@@ -23,10 +24,11 @@ CREATE TABLE IF NOT EXISTS memory (
 	id INTEGER PRIMARY KEY,
 	session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 	record_uuid TEXT NOT NULL,
-	kind TEXT NOT NULL,
+	kind TEXT,
 	content TEXT NOT NULL,
 	source TEXT NOT NULL,
 	branch TEXT,
+	files TEXT NOT NULL,
 	created_at TEXT NOT NULL,
 	retired_at TEXT
 );
@@ -41,5 +43,5 @@ CREATE TABLE IF NOT EXISTS memory_link (
 );
 
 CREATE INDEX IF NOT EXISTS transcript_by_session ON transcript(session_id);
-CREATE INDEX IF NOT EXISTS memory_by_session ON memory(session_id);
+CREATE UNIQUE INDEX IF NOT EXISTS memory_by_record ON memory(session_id, record_uuid);
 CREATE INDEX IF NOT EXISTS memory_link_by_code ON memory_link(file, function);

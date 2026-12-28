@@ -17,6 +17,7 @@ func TestRunRejectsBadArguments(t *testing.T) {
 		{"no command", nil},
 		{"unknown command", []string{"brew"}},
 		{"flag after path", []string{"import", home, "-db", filepath.Join(home, "other.db")}},
+		{"list with a word", []string{"list", "tea"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

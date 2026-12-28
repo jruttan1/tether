@@ -155,8 +155,9 @@ func convert(records []transcript.Record, redactor redact.Redactor) ([]storage.S
 		if session.Project == "" {
 			session.Project = redactor.Text(rec.CWD)
 		}
-		if rec.AgentID == "" && rec.GitBranch != "" && rec.GitBranch != "HEAD" {
-			session.Branch = redactor.Text(rec.GitBranch)
+		branch := branchOf(rec, redactor)
+		if rec.AgentID == "" && branch != "" {
+			session.Branch = branch
 		}
 		if rec.Time.Before(session.StartedAt) {
 			session.StartedAt = rec.Time
@@ -169,6 +170,13 @@ func convert(records []transcript.Record, redactor redact.Redactor) ([]storage.S
 	return slices.Collect(maps.Values(sessions)), entries
 }
 
+func branchOf(rec transcript.Record, redactor redact.Redactor) string {
+	if rec.GitBranch == "HEAD" {
+		return ""
+	}
+	return redactor.Text(rec.GitBranch)
+}
+
 func convertBlock(rec transcript.Record, position int, block transcript.Block, redactor redact.Redactor) storage.Entry {
 	entry := storage.Entry{
 		UUID:      rec.UUID,
@@ -179,6 +187,7 @@ func convertBlock(rec transcript.Record, position int, block transcript.Block, r
 		Kind:      block.Kind,
 		IsError:   block.IsError,
 		AgentID:   rec.AgentID,
+		Branch:    branchOf(rec, redactor),
 	}
 	if block.Call != nil {
 		entry.Tool = block.Call.Name
