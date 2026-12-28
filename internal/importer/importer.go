@@ -191,6 +191,7 @@ func convertBlock(rec transcript.Record, position int, block transcript.Block, r
 	}
 	if block.Call != nil {
 		entry.Tool = block.Call.Name
+		entry.CallID = block.Call.ID
 	}
 	if block.Kind == "tool_use" {
 		entry.Content = string(redactor.JSON(block.Call.Input))

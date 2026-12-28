@@ -100,3 +100,34 @@ func TestDeletingSessionDeletesMemories(t *testing.T) {
 		}
 	}
 }
+
+func TestLinksLastAsLongAsTheContent(t *testing.T) {
+	store := openWithSession(t)
+	steps := []struct {
+		name, content string
+		link          bool
+		want          int
+	}{
+		{"new", "oolong", true, 1},
+		{"same content", "oolong", false, 1},
+		{"new content", "green", false, 0},
+	}
+	for _, step := range steps {
+		if err := store.StoreMemories("s1", []Memory{{RecordUUID: "r1", Content: step.content, Files: []string{"/a.go"}}}); err != nil {
+			t.Fatal(err)
+		}
+		unlinked, err := store.Unlinked("s1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if step.link {
+			if err := store.StoreLinks(map[int64][]Link{unlinked["r1"]: {{File: "/a.go", Fingerprint: "f1"}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		links, err := store.Links([]int64{1})
+		if err != nil || len(links[1]) != step.want {
+			t.Errorf("%s: got links %v and error %v, want %d", step.name, links, err, step.want)
+		}
+	}
+}

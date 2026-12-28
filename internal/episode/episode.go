@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/jruttan1/tether/internal/link"
+	"github.com/jruttan1/tether/internal/redact"
 	"github.com/jruttan1/tether/internal/storage"
 	"github.com/jruttan1/tether/internal/transcript"
 )
@@ -31,27 +34,77 @@ func SaveAll(store *storage.Store) error {
 	if err != nil {
 		return err
 	}
+	history := link.NewHistory()
 	var failures []error
 	for _, id := range ids {
-		if err := save(store, id); err != nil {
+		if err := save(store, history, id); err != nil {
 			failures = append(failures, fmt.Errorf("could not split session %s: %w", id, err))
 		}
 	}
 	return errors.Join(failures...)
 }
 
-func save(store *storage.Store, sessionID string) error {
+func save(store *storage.Store, history *link.History, sessionID string) error {
 	entries, err := store.Transcript(sessionID)
 	if err != nil {
 		return err
 	}
-	return store.StoreMemories(sessionID, Split(entries))
+	episodes, owners := split(entries)
+	if err := store.StoreMemories(sessionID, finish(episodes)); err != nil {
+		return err
+	}
+	unlinked, err := store.Unlinked(sessionID)
+	if err != nil || len(unlinked) == 0 {
+		return err
+	}
+	changes := edits(entries, owners)
+	redactor, err := redact.ForProject(folders(changes)...)
+	if err != nil {
+		return err
+	}
+	links := map[int64][]storage.Link{}
+	for record, found := range link.Build(history, changes, redactor) {
+		if id, ok := unlinked[record]; ok {
+			links[id] = found
+		}
+	}
+	return store.StoreLinks(links)
+}
+
+func edits(entries []storage.Entry, owners []*builder) []link.Edit {
+	worked := map[string]bool{}
+	for _, e := range entries {
+		if e.Kind == "tool_result" && !e.IsError {
+			worked[e.CallID] = true
+		}
+	}
+	var found []link.Edit
+	for i, e := range entries {
+		if file := editedFile(e); file != "" {
+			found = append(found, link.Edit{Record: owners[i].memory.RecordUUID, File: file, Call: e, Worked: worked[e.CallID]})
+		}
+	}
+	return found
+}
+
+func folders(changes []link.Edit) []string {
+	var dirs []string
+	for _, edit := range changes {
+		if dir := filepath.Dir(edit.File); !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
 }
 
 // Split turns one session's entries, in order, into one memory per episode.
 func Split(entries []storage.Entry) []storage.Memory {
+	episodes, _ := split(entries)
+	return finish(episodes)
+}
+
+func split(entries []storage.Entry) (episodes, owners []*builder) {
 	words := promptWords(entries)
-	var episodes []*builder
 	var current *builder
 	subagents := map[string]*builder{}
 	for _, e := range entries {
@@ -68,8 +121,9 @@ func Split(entries []storage.Entry) []storage.Memory {
 			subagents[e.AgentID] = owner
 		}
 		owner.add(e)
+		owners = append(owners, owner)
 	}
-	return finish(episodes)
+	return episodes, owners
 }
 
 func promptWords(entries []storage.Entry) map[string]int {

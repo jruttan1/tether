@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS transcript (
 	is_error INTEGER NOT NULL DEFAULT 0,
 	agent_id TEXT,
 	branch TEXT,
+	call_id TEXT,
 	PRIMARY KEY (uuid, position)
 );
 
