@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS transcript (
 	kind TEXT NOT NULL,
 	tool TEXT,
 	content TEXT NOT NULL,
+	is_error INTEGER NOT NULL DEFAULT 0,
+	agent_id TEXT,
 	PRIMARY KEY (uuid, position)
 );
 

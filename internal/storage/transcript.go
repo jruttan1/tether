@@ -13,8 +13,8 @@ ON CONFLICT (id) DO UPDATE SET
 	started_at = MIN(started_at, excluded.started_at)`
 
 const insertEntry = `
-INSERT INTO transcript (uuid, position, session_id, time, source, kind, tool, content)
-VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?)`
+INSERT INTO transcript (uuid, position, session_id, time, source, kind, tool, content, is_error, agent_id)
+VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''))`
 
 // Session is one Claude Code session, with an empty Branch if it isn't known.
 type Session struct {
@@ -24,7 +24,7 @@ type Session struct {
 	StartedAt time.Time
 }
 
-// Entry is one block of a transcript record, and Position is its place in that record.
+// Entry is one block of a transcript record at Position, with an empty AgentID on the main thread.
 type Entry struct {
 	UUID      string
 	Position  int
@@ -34,6 +34,8 @@ type Entry struct {
 	Kind      string
 	Tool      string
 	Content   string
+	IsError   bool
+	AgentID   string
 }
 
 // HasRecord reports whether any entry of the record with this uuid is stored.
@@ -69,7 +71,7 @@ func insertEntries(tx *sql.Tx, entries []Entry) error {
 	}
 	defer insert.Close()
 	for _, e := range entries {
-		if _, err := insert.Exec(e.UUID, e.Position, e.SessionID, e.Time.UTC().Format(timeFormat), e.Source, e.Kind, e.Tool, e.Content); err != nil {
+		if _, err := insert.Exec(e.UUID, e.Position, e.SessionID, e.Time.UTC().Format(timeFormat), e.Source, e.Kind, e.Tool, e.Content, e.IsError, e.AgentID); err != nil {
 			return err
 		}
 	}

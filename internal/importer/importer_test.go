@@ -216,3 +216,44 @@ func TestImportRedactsEveryFoldersSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestImportKeepsErrorsAndAgents(t *testing.T) {
+	f := newFixture(t)
+	result := func(uuid, agent string, failed bool) string {
+		raw, _ := json.Marshal(map[string]any{
+			"type": "user", "uuid": uuid, "sessionId": "s1", "agentId": agent, "cwd": f.work, "timestamp": "2026-03-04T09:00:00Z",
+			"message": map[string]any{"content": []any{map[string]any{"type": "tool_result", "tool_use_id": "t1", "is_error": failed, "content": "done"}}},
+		})
+		return string(raw) + "\n"
+	}
+	f.write("s1.jsonl", result("failed", "", true)+result("worked", "", false))
+	f.write("s1/subagents/agent-a1.jsonl", result("subagent", "a1", true))
+	f.importAll(Summary{Sessions: 1, Entries: 3})
+
+	db, err := sql.Open("sqlite", f.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tests := []struct {
+		uuid    string
+		isError int
+		agentID sql.NullString
+	}{
+		{"failed", 1, sql.NullString{}},
+		{"worked", 0, sql.NullString{}},
+		{"subagent", 1, sql.NullString{String: "a1", Valid: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.uuid, func(t *testing.T) {
+			var isError int
+			var agentID sql.NullString
+			if err := db.QueryRow("SELECT is_error, agent_id FROM transcript WHERE uuid = ?", tt.uuid).Scan(&isError, &agentID); err != nil {
+				t.Fatal(err)
+			}
+			if isError != tt.isError || agentID != tt.agentID {
+				t.Errorf("got is_error %d and agent %v, want %d and %v", isError, agentID, tt.isError, tt.agentID)
+			}
+		})
+	}
+}

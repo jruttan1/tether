@@ -177,6 +177,8 @@ func convertBlock(rec transcript.Record, position int, block transcript.Block, r
 		Time:      rec.Time,
 		Source:    string(block.Source),
 		Kind:      block.Kind,
+		IsError:   block.IsError,
+		AgentID:   rec.AgentID,
 	}
 	if block.Call != nil {
 		entry.Tool = block.Call.Name
