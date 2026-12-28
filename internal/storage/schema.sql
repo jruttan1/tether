@@ -1,0 +1,43 @@
+CREATE TABLE IF NOT EXISTS sessions (
+	id TEXT NOT NULL PRIMARY KEY,
+	project TEXT NOT NULL,
+	branch TEXT,
+	started_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS transcript (
+	uuid TEXT NOT NULL,
+	position INTEGER NOT NULL,
+	session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+	time TEXT NOT NULL,
+	source TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	tool TEXT,
+	content TEXT NOT NULL,
+	PRIMARY KEY (uuid, position)
+);
+
+CREATE TABLE IF NOT EXISTS memory (
+	id INTEGER PRIMARY KEY,
+	session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+	record_uuid TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	content TEXT NOT NULL,
+	source TEXT NOT NULL,
+	branch TEXT,
+	created_at TEXT NOT NULL,
+	retired_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS memory_link (
+	memory_id INTEGER NOT NULL REFERENCES memory(id) ON DELETE CASCADE,
+	file TEXT NOT NULL,
+	function TEXT NOT NULL DEFAULT '',
+	fingerprint TEXT NOT NULL,
+	code TEXT NOT NULL,
+	PRIMARY KEY (memory_id, file, function)
+);
+
+CREATE INDEX IF NOT EXISTS transcript_by_session ON transcript(session_id);
+CREATE INDEX IF NOT EXISTS memory_by_session ON memory(session_id);
+CREATE INDEX IF NOT EXISTS memory_link_by_code ON memory_link(file, function);
