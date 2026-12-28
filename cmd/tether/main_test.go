@@ -17,11 +17,12 @@ func TestRunRejectsBadArguments(t *testing.T) {
 		{"no command", nil},
 		{"unknown command", []string{"brew"}},
 		{"flag after path", []string{"import", home, "-db", filepath.Join(home, "other.db")}},
+		{"hook with an argument", []string{"hook", "tea"}},
 		{"list with a word", []string{"list", "tea"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := run(tt.args, io.Discard); err == nil || err.Error() != usage {
+			if err := run(tt.args, nil, io.Discard); err == nil || err.Error() != usage {
 				t.Errorf("got error %v, want usage", err)
 			}
 		})

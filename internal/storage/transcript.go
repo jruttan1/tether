@@ -13,12 +13,12 @@ ON CONFLICT (id) DO UPDATE SET
 	started_at = MIN(started_at, excluded.started_at)`
 
 const insertEntry = `
-INSERT INTO transcript (uuid, position, session_id, time, source, kind, tool, content, is_error, agent_id, branch)
-VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), NULLIF(?, ''))`
+INSERT INTO transcript (uuid, position, session_id, time, source, kind, tool, content, is_error, agent_id, branch, call_id)
+VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))`
 
 const selectTranscript = `
 SELECT uuid, position, session_id, time, source, kind, COALESCE(tool, ''), content, is_error,
-	COALESCE(agent_id, ''), COALESCE(branch, '')
+	COALESCE(agent_id, ''), COALESCE(branch, ''), COALESCE(call_id, '')
 FROM transcript WHERE session_id = ?
 ORDER BY time, rowid`
 
@@ -30,7 +30,7 @@ type Session struct {
 	StartedAt time.Time
 }
 
-// Entry is one block of a transcript record at Position, with an empty AgentID on the main thread and an empty Branch if it isn't known.
+// Entry is one block of a transcript record at Position, with an empty AgentID on the main thread and an empty Branch if it isn't known. A tool call and its result share a CallID.
 type Entry struct {
 	UUID      string
 	Position  int
@@ -43,6 +43,7 @@ type Entry struct {
 	IsError   bool
 	AgentID   string
 	Branch    string
+	CallID    string
 }
 
 // HasRecord reports whether any entry of the record with this uuid is stored.
@@ -78,7 +79,7 @@ func insertEntries(tx *sql.Tx, entries []Entry) error {
 	}
 	defer insert.Close()
 	for _, e := range entries {
-		if _, err := insert.Exec(e.UUID, e.Position, e.SessionID, e.Time.UTC().Format(timeFormat), e.Source, e.Kind, e.Tool, e.Content, e.IsError, e.AgentID, e.Branch); err != nil {
+		if _, err := insert.Exec(e.UUID, e.Position, e.SessionID, e.Time.UTC().Format(timeFormat), e.Source, e.Kind, e.Tool, e.Content, e.IsError, e.AgentID, e.Branch, e.CallID); err != nil {
 			return err
 		}
 	}
@@ -114,7 +115,7 @@ func (s *Store) Transcript(sessionID string) ([]Entry, error) {
 	for rows.Next() {
 		var e Entry
 		var at string
-		if err := rows.Scan(&e.UUID, &e.Position, &e.SessionID, &at, &e.Source, &e.Kind, &e.Tool, &e.Content, &e.IsError, &e.AgentID, &e.Branch); err != nil {
+		if err := rows.Scan(&e.UUID, &e.Position, &e.SessionID, &at, &e.Source, &e.Kind, &e.Tool, &e.Content, &e.IsError, &e.AgentID, &e.Branch, &e.CallID); err != nil {
 			return nil, err
 		}
 		if e.Time, err = time.Parse(timeFormat, at); err != nil {

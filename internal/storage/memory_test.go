@@ -100,3 +100,60 @@ func TestDeletingSessionDeletesMemories(t *testing.T) {
 		}
 	}
 }
+
+func TestLinksLastAsLongAsTheContent(t *testing.T) {
+	store := openWithSession(t)
+	steps := []struct {
+		name, content string
+		link          bool
+		want          int
+	}{
+		{"new", "oolong", true, 1},
+		{"same content", "oolong", false, 1},
+		{"new content", "green", false, 0},
+	}
+	for _, step := range steps {
+		if err := store.StoreMemories("s1", []Memory{{RecordUUID: "r1", Content: step.content, Files: []string{"/a.go"}}}); err != nil {
+			t.Fatal(err)
+		}
+		unlinked, err := store.Unlinked("s1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if step.link {
+			if err := store.StoreLinks(map[int64][]Link{unlinked["r1"]: {{File: "/a.go", Fingerprint: "f1"}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		links, err := store.Links([]int64{1})
+		if err != nil || len(links[1]) != step.want {
+			t.Errorf("%s: got links %v and error %v, want %d", step.name, links, err, step.want)
+		}
+	}
+}
+
+func TestSearchFollowsContent(t *testing.T) {
+	store := openWithSession(t)
+	scope := Scope{Project: "/code/teashop", SessionID: "other"}
+	steps := []struct {
+		save          []Memory
+		green, oolong int
+	}{
+		{[]Memory{{RecordUUID: "r1", Content: "oolong"}}, 0, 1},
+		{[]Memory{{RecordUUID: "r1", Content: "green"}}, 1, 0},
+		{nil, 0, 0},
+	}
+	for i, step := range steps {
+		if err := store.StoreMemories("s1", step.save); err != nil {
+			t.Fatal(err)
+		}
+		for word, want := range map[string]int{"green": step.green, "oolong": step.oolong} {
+			if got, err := store.Search(scope, word, 5); err != nil || len(got) != want {
+				t.Errorf("step %d: %s found %v with error %v, want %d", i, word, got, err, want)
+			}
+		}
+	}
+	if _, err := store.db.Exec("INSERT INTO memory_text (memory_text) VALUES ('integrity-check')"); err != nil {
+		t.Error(err)
+	}
+}

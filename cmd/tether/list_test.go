@@ -24,7 +24,7 @@ func TestImportThenList(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := run([]string{"import", "-db", db, path}, io.Discard); err != nil {
+		if err := run([]string{"import", "-db", db, path}, nil, io.Discard); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -40,7 +40,7 @@ func TestImportThenList(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var out bytes.Buffer
-			if err := run(append([]string{"list", "-db", db}, tt.args...), &out); err != nil {
+			if err := run(append([]string{"list", "-db", db}, tt.args...), nil, &out); err != nil {
 				t.Fatal(err)
 			}
 			for _, want := range tt.want {
@@ -53,7 +53,7 @@ func TestImportThenList(t *testing.T) {
 			}
 		})
 	}
-	if err := run([]string{"list", "-db", db, "9"}, io.Discard); err == nil {
+	if err := run([]string{"list", "-db", db, "9"}, nil, io.Discard); err == nil {
 		t.Error("listed an episode that doesn't exist")
 	}
 }
