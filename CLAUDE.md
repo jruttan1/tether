@@ -10,7 +10,7 @@
 
 # Git
 
-- Never commit straight to main. Use one branch and one pull request per piece of work.
-- Keep each pull request to one topic, with a short description and test results.
+- Commit a small change that fits in one commit straight to main, without a pull request.
+- Use one branch and one pull request for bigger work. Group related parts together, with one commit per part and a short description.
 - Squash merge, then delete the branch.
 - Write the pull request title as a short imperative, such as "Add transcript parser". It becomes the commit on main.
